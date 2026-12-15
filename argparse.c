@@ -1,4 +1,4 @@
-#include "py_common.h"
+#include "../python/py_common.h"
 #include <zx.h>
 
 /* Pure C99 argparse: ArgumentParser, Namespace, subparsers, options & flags. */
@@ -175,8 +175,9 @@ static Value ap_file(Value options, Value args) {
   if (!py_absent(errors) && !zx_equal(errors, "strict")) {
     py_throw("NotImplementedError", "only strict file encoding is supported");
   }
-  return zx_call(zx_import("./builtin_io.c", "open"), path, zx_get(options, "mode"),
-                 zx_get(options, "bufsize"), zx_get(options, "encoding"));
+  return zx_call(zx_import("../python/builtin_io.c", "open"), path,
+                 zx_get(options, "mode"), zx_get(options, "bufsize"),
+                 zx_get(options, "encoding"));
 }
 
 static Value file_type(Value ctx, Value args) {

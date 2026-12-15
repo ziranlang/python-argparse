@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "name": "ziran/python-argparse",
+  "license": "BSD-3-Clause",
+  "description": "Python interfaces for argparse.",
+  "dependencies": {
+    "ziran/python": "fdb2dcc7080e6e6177c0bc1f550f3ac6fb334f2d"
+  },
+  "entries": {
+    "argparse": {
+      "source": "argparse.c",
+      "kind": "library"
+    }
+  },
+  "hosts": {
+    "include": [
+      "argparse_format.h",
+      "argparse_options.h"
+    ]
+  },
+  "assets": [
+    "LICENSE"
+  ]
+}
