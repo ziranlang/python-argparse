@@ -175,7 +175,7 @@ static Value ap_file(Value options, Value args) {
   if (!py_absent(errors) && !zx_equal(errors, "strict")) {
     py_throw("NotImplementedError", "only strict file encoding is supported");
   }
-  return zx_call(zx_import("../python/builtin_io.c", "open"), path,
+  return zx_call(zx_import("ziran/python/builtin_io.c", "open"), path,
                  zx_get(options, "mode"), zx_get(options, "bufsize"),
                  zx_get(options, "encoding"));
 }
