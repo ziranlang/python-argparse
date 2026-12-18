@@ -745,35 +745,22 @@ static Value parser_ctor(Value ctx, Value args) {
 }
 
 static void zx_module_init(void) {
-  zxv_export("ArgumentParser", zxv_bind(parser_ctor, zx_undefined()),
-             "(options?: any) => any");
-  zxv_export("Namespace", zxv_bind(namespace_ctor, zx_undefined()),
-             "(fields?: any) => any");
-  zxv_export("FileType", zxv_bind(file_type, zx_null()),
-             "(mode?: string, bufsize?: number, encoding?: string, errors?: string) => "
-             "(path: string) => any");
-  zxv_export("ArgumentError", zxv_bind(ap_exception, zx("ArgumentError")),
-             "(argument: any, message: string) => any");
-  zxv_export("ArgumentTypeError", zxv_bind(ap_exception, zx("ArgumentTypeError")),
-             "(message: string) => any");
-  zxv_export("Action", zxv_bind(ap_action, zx_bool(0)),
-             "(options: string[], dest: string, ...args: any[]) => any");
-  zxv_export("BooleanOptionalAction", zxv_bind(ap_action, zx_bool(1)),
-             "(options: string[], dest: string, ...args: any[]) => any");
-  zxv_export("HelpFormatter", zxv_bind(formatter, zx("normal")),
-             "(prog: string) => any");
-  zxv_export("RawTextHelpFormatter", zxv_bind(formatter, zx("text")),
-             "(prog: string) => any");
-  zxv_export("RawDescriptionHelpFormatter", zxv_bind(formatter, zx("raw")),
-             "(prog: string) => any");
-  zxv_export("MetavarTypeHelpFormatter", zxv_bind(formatter, zx("type")),
-             "(prog: string) => any");
-  zxv_export("ArgumentDefaultsHelpFormatter", zxv_bind(formatter, zx("defaults")),
-             "(prog: string) => any");
-  zxv_export("SUPPRESS", zx("==SUPPRESS=="), "string");
-  zxv_export("PARSER", zx("A..."), "string");
-  zxv_export("OPTIONAL", zx("?"), "string");
-  zxv_export("ZERO_OR_MORE", zx("*"), "string");
-  zxv_export("ONE_OR_MORE", zx("+"), "string");
-  zxv_export("REMAINDER", zx("..."), "string");
+  zxv_export("ArgumentParser", zxv_bind(parser_ctor, zx_undefined()));
+  zxv_export("Namespace", zxv_bind(namespace_ctor, zx_undefined()));
+  zxv_export("FileType", zxv_bind(file_type, zx_null()));
+  zxv_export("ArgumentError", zxv_bind(ap_exception, zx("ArgumentError")));
+  zxv_export("ArgumentTypeError", zxv_bind(ap_exception, zx("ArgumentTypeError")));
+  zxv_export("Action", zxv_bind(ap_action, zx_bool(0)));
+  zxv_export("BooleanOptionalAction", zxv_bind(ap_action, zx_bool(1)));
+  zxv_export("HelpFormatter", zxv_bind(formatter, zx("normal")));
+  zxv_export("RawTextHelpFormatter", zxv_bind(formatter, zx("text")));
+  zxv_export("RawDescriptionHelpFormatter", zxv_bind(formatter, zx("raw")));
+  zxv_export("MetavarTypeHelpFormatter", zxv_bind(formatter, zx("type")));
+  zxv_export("ArgumentDefaultsHelpFormatter", zxv_bind(formatter, zx("defaults")));
+  zxv_export("SUPPRESS", zx("==SUPPRESS=="));
+  zxv_export("PARSER", zx("A..."));
+  zxv_export("OPTIONAL", zx("?"));
+  zxv_export("ZERO_OR_MORE", zx("*"));
+  zxv_export("ONE_OR_MORE", zx("+"));
+  zxv_export("REMAINDER", zx("..."));
 }
