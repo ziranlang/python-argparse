@@ -11,9 +11,9 @@ static Value ap_fold(Value text) {
     while (i < n && zx_char_code(text, i) > 32) {
       i++;
     }
-    zx_method(words, "push", zx_method(text, "slice", start, i));
+    zxv_append(words, zxv_units(text, start, i - start));
   }
-  return zx_method(words, "join", " ");
+  return py_join(zx(" "), words);
 }
 
 static Value ap_description(Value format, Value text) {
@@ -26,7 +26,7 @@ static Value ap_description(Value format, Value text) {
 static Value fmt_text(Value self, Value args) {
   Value text = ap_description(zx_get(self, "_style"), zx_get(args, 0));
   if (zx_truth(text)) {
-    zx_method(zx_get(self, "_parts"), "push", text);
+    zxv_append(zx_get(self, "_parts"), text);
   }
   return zx_null();
 }
@@ -34,7 +34,7 @@ static Value fmt_text(Value self, Value args) {
 static Value fmt_help(Value self, Value args) {
   (void)args;
   Value parts = zx_get(self, "_parts");
-  return zx_length(parts) ? zx_join(zx_method(parts, "join", "\n\n"), "\n") : zx("");
+  return zx_length(parts) ? zx_join(py_join(zx("\n\n"), parts), "\n") : zx("");
 }
 
 static Value formatter(Value style, Value args) {
@@ -51,16 +51,14 @@ static Value ap_label(Value self, Value sp, int usage) {
   Value names = zx_get(sp, "names"), act = zx_get(sp, "action"),
         dest = zx_get(sp, "dest");
   int pos = zx_truth(zx_get(sp, "positional"));
-  Value label =
-      pos ? zx("") : (usage ? zx_get(names, 0) : zx_method(names, "join", ", "));
+  Value label = pos ? zx("") : (usage ? zx_get(names, 0) : py_join(zx(", "), names));
   if (ap_no_value(act)) {
-    return zx_equal(act, "boolean") ? zx_method(names, "join", usage ? " | " : ", ")
-                                    : label;
+    return zx_equal(act, "boolean") ? py_join(zx(usage ? " | " : ", "), names) : label;
   }
   Value metavar = zx_get(sp, "metavar");
   Value choices = zx_get(sp, "choices");
   if (py_absent(metavar) && !py_absent(choices)) {
-    metavar = zx_join("{", zx_method(py_to_array(choices), "join", ","), "}");
+    metavar = zx_join("{", py_join_str(zx(","), py_to_array(choices)), "}");
   }
   if (py_absent(metavar)) {
     Value type = zx_get(sp, "type");
@@ -71,7 +69,7 @@ static Value ap_label(Value self, Value sp, int usage) {
       }
     }
     if (py_absent(metavar)) {
-      metavar = pos ? dest : zx_method(dest, "toUpperCase");
+      metavar = pos ? dest : py_upper(dest);
     }
   }
   Value nargs = zx_get(sp, "nargs");
@@ -132,7 +130,7 @@ static Value ap_format_usage(Value self, Value args) {
     return zx("");
   }
   if (!py_absent(custom)) {
-    return zx_join("usage: ", zx_method(custom, "replace", "%(prog)s", prog), "\n");
+    return zx_join("usage: ", py_replace(custom, zx("%(prog)s"), prog), "\n");
   }
   Value parts = zx_list(zx_join("usage: ", prog)), specs = zx_get(self, "_specs");
   for (int pos = 0; pos < 2; pos++) {
@@ -156,14 +154,13 @@ static Value ap_format_usage(Value self, Value args) {
       } else if (!pos && !zx_truth(zx_get(sp, "required"))) {
         label = zx_join("[", label, "]");
       }
-      zx_method(parts, "push", label);
+      zxv_append(parts, label);
     }
   }
   Value subs = zx_get(self, "_subs");
   if (!py_absent(subs)) {
-    zx_method(
-        parts, "push",
-        zx_join("{", zx_method(zxv_keys(zx_get(subs, "_map")), "join", ","), "} ..."));
+    zxv_append(parts, zx_join("{", py_join(zx(","), zxv_own_keys(zx_get(subs, "_map"))),
+                              "} ..."));
   }
   return usage_lines(parts);
 }
@@ -207,13 +204,13 @@ static Value ap_format_help(Value self, Value args) {
                                                  : zx_text(def);
         if (zx_equal(style, "defaults") && !zx_equal(def, "==SUPPRESS==") &&
             !zx_truth(zx_get(sp, "positional")) &&
-            !zx_truth(zx_method(help, "includes", "%(default)s"))) {
+            zxv_find(help, zx("%(default)s"), 0) < 0) {
           help = zx_join(help, " (default: ", desc, ")");
         }
-        help = zx_method(help, "replace", "%(default)s", desc);
-        help = zx_equal(style, "text") ? zx_method(zx_method(help, "split", "\n"),
-                                                   "join", zx_join("\n", spaces(col)))
-                                       : ap_fold(help);
+        help = py_replace(help, zx("%(default)s"), desc);
+        help = zx_equal(style, "text")
+                   ? py_join(zx_join("\n", spaces(col)), py_split(help, zx("\n")))
+                   : ap_fold(help);
         body = zx_join(body, spaces(gap), help);
       }
       body = zx_join(body, "\n");

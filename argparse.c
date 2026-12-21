@@ -1,4 +1,6 @@
 #include "../python/py_common.h"
+#include "../python/py_case.h"
+#include "../python/py_text.h"
 #include <zx.h>
 
 /* Pure C99 argparse: ArgumentParser, Namespace, subparsers, options & flags. */
@@ -25,9 +27,8 @@ static zx_value ns_str(zx_value self, zx_value args) {
     zxv_set(parts, zxv_number((double)idx++),
             zxv_concat(k, zxv_concat(zxv_string("="), vs)));
   }
-  return zxv_concat(
-      zxv_string("Namespace("),
-      zxv_concat(zxv_method1(parts, "join", zxv_string(", ")), zxv_string(")")));
+  return zxv_concat(zxv_string("Namespace("),
+                    zxv_concat(py_join(zxv_string(", "), parts), zxv_string(")")));
 }
 
 static zx_value make_namespace(zx_value kw) {
@@ -205,8 +206,7 @@ static Value ap_exception(Value kind, Value args) {
     Value arg = py_require_arg(args, n, 0, kw, "argument");
     if (!py_absent(arg)) {
       Value names = zx_get(arg, "option_strings");
-      Value label =
-          zx_length(names) ? zx_method(names, "join", "/") : zx_get(arg, "dest");
+      Value label = zx_length(names) ? py_join(zx("/"), names) : zx_get(arg, "dest");
       msg = zx_join("argument ", label, ": ", msg);
     }
   }
@@ -223,9 +223,9 @@ static Value ap_action(Value boolean, Value args) {
   Value opts = zx_array();
   for (int i = 0; i < zx_length(names); i++) {
     Value name = zx_get(names, i);
-    zx_method(opts, "push", name);
-    if (zx_truth(boolean) && zx_truth(zx_method(name, "startsWith", "--"))) {
-      zx_method(opts, "push", zx_join("--no-", zx_method(name, "slice", 2)));
+    zxv_append(opts, name);
+    if (zx_truth(boolean) && zxv_starts_with(name, zx("--"))) {
+      zxv_append(opts, zx_join("--no-", zxv_units(name, 2, zx_length(name) - 2)));
     }
   }
   Value spec =
@@ -345,7 +345,7 @@ static void parse_error(Value self, Value message) {
 
 static Value argument_name(Value sp) {
   Value names = zx_get(sp, "option_strings");
-  return zx_length(names) ? zx_method(names, "join", "/") : zx_get(sp, "dest");
+  return zx_length(names) ? py_join(zx("/"), names) : zx_get(sp, "dest");
 }
 
 static void option_error(Value parser, Value spec, Value text) {
@@ -355,7 +355,7 @@ static void option_error(Value parser, Value spec, Value text) {
 static Value choice_error(Value value, Value choices) {
   Value label = zxv_is_string(value) ? zx_join("'", value, "'") : zx_text(value);
   return zx_join("invalid choice: ", label, " (choose from ",
-                 zx_method(choices, "join", ", "), ")");
+                 py_join_str(zx(", "), choices), ")");
 }
 
 static Value convert_call(Value context, Value args) {
@@ -366,7 +366,7 @@ static Value convert_call(Value context, Value args) {
 /* argv contains complete decimal tokens. Do not truncate fractions for int
  * or accept an underscore unless it separates two digits. */
 static Value numeric_argument(Value parser, Value spec, Value type, Value raw) {
-  Value trimmed = zx_method(raw, "trim");
+  Value trimmed = py_strip(raw);
   size_t n;
   char *buf = py_cstr(trimmed, &n), *end = NULL;
   int integer = zx_equal(type, "int"), bad = 0;
@@ -504,7 +504,7 @@ static zx_value parse_impl(zx_value self, zx_value args, int allow_unknown, int 
     }
     if (!positional_only && ap_is_option(tok_v)) {
       if (!consume_option(self, ns, seen, argv, &i)) {
-        zx_method(unknown, "push", tok_v);
+        zxv_append(unknown, tok_v);
       }
       continue;
     }
@@ -541,7 +541,7 @@ static zx_value parse_impl(zx_value self, zx_value args, int allow_unknown, int 
       }
       Value names = zxv_keys(sub_map), dest = zx_get(subs, "dest");
       if (zx_equal(dest, "==SUPPRESS==")) {
-        dest = zx_join("{", zx_method(names, "join", ","), "}");
+        dest = zx_join("{", py_join(zx(","), names), "}");
       }
       parse_error(self, zx_join("argument ", dest, ": ", choice_error(tok_v, names)));
     }
@@ -559,7 +559,7 @@ static zx_value parse_impl(zx_value self, zx_value args, int allow_unknown, int 
       if (!zxv_is_array(list)) {
         list = zx_array();
       }
-      zx_method(list, "push", convert_arg_value(self, sp, tok_v));
+      zxv_append(list, convert_arg_value(self, sp, tok_v));
       int rest = zx_equal(nargs_v, "...");
       int limit = zxv_is_number(nargs_v) ? (int)zx_number(nargs_v) : -1;
       while (i + 1 < argc) {
@@ -596,8 +596,7 @@ static zx_value parse_impl(zx_value self, zx_value args, int allow_unknown, int 
                   !zxv_equal(zxv_get(sp, zxv_string("nargs")), zxv_string("?")) &&
                   !zxv_equal(zxv_get(sp, zxv_string("nargs")), zxv_string("*"));
     if ((req || pos_req) && !zxv_truth(zx_get(seen, i))) {
-      zx_method(missing, "push",
-                pos_req ? dest : zx_method(zx_get(sp, "names"), "join", "/"));
+      zxv_append(missing, pos_req ? dest : py_join(zx("/"), zx_get(sp, "names")));
     } else if (!zx_truth(zx_get(seen, i)) && zxv_is_string(zx_get(ns, dest)) &&
                zx_equal(zx_get(ns, dest), zx_get(sp, "default"))) {
       zx_set(ns, dest, convert_arg_value(self, sp, zx_get(ns, dest)));
@@ -606,17 +605,16 @@ static zx_value parse_impl(zx_value self, zx_value args, int allow_unknown, int 
   if (!sub_selected && !py_absent(subs) && zx_truth(zx_get(subs, "required"))) {
     Value dest = zx_get(subs, "dest");
     if (zx_equal(dest, "==SUPPRESS==")) {
-      dest = zx_join("{", zx_method(zxv_keys(zx_get(subs, "_map")), "join", ","), "}");
+      dest = zx_join("{", py_join(zx(","), zxv_own_keys(zx_get(subs, "_map"))), "}");
     }
-    zx_method(missing, "push", dest);
+    zxv_append(missing, dest);
   }
   if (zx_length(missing)) {
     parse_error(self, zx_join("the following arguments are required: ",
-                              zx_method(missing, "join", ", ")));
+                              py_join(zx(", "), missing)));
   }
   if (!allow_unknown && zx_length(unknown)) {
-    parse_error(self,
-                zx_join("unrecognized arguments: ", zx_method(unknown, "join", " ")));
+    parse_error(self, zx_join("unrecognized arguments: ", py_join(zx(" "), unknown)));
   }
   Value groups = zx_get(self, "_exclusive");
   for (int i = 0; i < zx_length(groups); i++) {
@@ -632,10 +630,10 @@ static zx_value parse_impl(zx_value self, zx_value args, int allow_unknown, int 
         found = 1;
         break;
       }
-      zx_method(names, "push", argument_name(member));
+      zxv_append(names, argument_name(member));
     }
     if (!found) {
-      parse_error(self, zx_join("one of the arguments ", zx_method(names, "join", " "),
+      parse_error(self, zx_join("one of the arguments ", py_join(zx(" "), names),
                                 " is required"));
     }
   }
@@ -654,7 +652,7 @@ static Value ap_group_add(Value group, Value args) {
   Value sp = ap_add_argument(zx_get(group, "_parser"), args);
   if (zx_truth(zx_get(group, "exclusive"))) {
     zx_set(sp, "_exclusive", group);
-    zx_method(zx_get(group, "members"), "push", sp);
+    zxv_append(zx_get(group, "members"), sp);
   } else {
     zx_set(sp, "_group", group);
   }
@@ -672,7 +670,7 @@ static Value ap_group(Value ctx, Value args) {
   zx_set(group, "add_argument", zxv_bind(ap_group_add, group));
   zx_set(group, "title", py_arg(args, n, 0, kw, "title", zx_null()));
   zx_set(group, "description", py_arg(args, n, 1, kw, "description", zx_null()));
-  zx_method(zx_get(parser, exclusive ? "_exclusive" : "_groups"), "push", group);
+  zxv_append(zx_get(parser, exclusive ? "_exclusive" : "_groups"), group);
   return group;
 }
 

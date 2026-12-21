@@ -20,14 +20,14 @@ static Value long_option(Value parser, Value prefix, Value token) {
     Value names = zx_get(zx_get(specs, i), "option_strings");
     for (int j = 0; j < zx_length(names); j++) {
       Value name = zx_get(names, j);
-      if (zx_truth(zx_method(name, "startsWith", prefix))) {
-        zx_method(matches, "push", name);
+      if (zxv_starts_with(name, prefix)) {
+        zxv_append(matches, name);
       }
     }
   }
   if (zx_length(matches) > 1) {
     parse_error(parser, zx_join("ambiguous option: ", token, " could match ",
-                                zx_method(matches, "join", ", ")));
+                                py_join(zx(", "), matches)));
   }
   return zx_get(matches, 0);
 }
@@ -40,7 +40,7 @@ static Value option_values(Value parser, Value spec, Value argv, size_t *at,
   int limit = many ? -1 : zxv_is_number(nargs) ? (int)zx_number(nargs) : 1;
   int minimum = optional || zx_equal(nargs, "*") ? 0 : many ? 1 : limit;
   if (!py_absent(attached)) {
-    zx_method(values, "push", attached);
+    zxv_append(values, attached);
   } else {
     while (*at + 1 < (size_t)zx_length(argv) && zx_length(values) != limit) {
       Value item = zx_get(argv, *at + 1);
@@ -48,14 +48,15 @@ static Value option_values(Value parser, Value spec, Value argv, size_t *at,
         break;
       }
       (*at)++;
-      zx_method(values, "push", item);
+      zxv_append(values, item);
     }
   }
   if (zx_length(values) < minimum) {
-    Value message = many ? zx("expected at least one argument")
-                    : minimum == 1
-                        ? zx("expected one argument")
-                        : zx_join("expected ", zx_text(zx(minimum)), " arguments");
+    char expected[48];
+    snprintf(expected, sizeof expected, "expected %d arguments", minimum);
+    Value message = many           ? zx("expected at least one argument")
+                    : minimum == 1 ? zx("expected one argument")
+                                   : zx(expected);
     option_error(parser, spec, message);
   }
   if (optional && !zx_length(values)) {
@@ -95,7 +96,7 @@ static void record_option(Value parser, Value ns, Value seen, Value spec, Value 
   }
   Value result;
   if (zx_equal(act, "boolean")) {
-    result = zx_bool(!zx_truth(zx_method(name, "startsWith", "--no-")));
+    result = zx_bool(!zxv_starts_with(name, zx("--no-")));
   } else if (zx_equal(act, "store_const") || zx_equal(act, "append_const")) {
     result = zx_get(spec, "const");
   } else if (zx_equal(act, "store_true") || zx_equal(act, "store_false")) {
@@ -109,14 +110,14 @@ static void record_option(Value parser, Value ns, Value seen, Value spec, Value 
       zx_equal(act, "extend")) {
     /* Copy mutable defaults before the first write, including nested append groups. */
     Value old = zx_get(ns, dest),
-          items = zxv_is_array(old) ? zx_method(old, "slice") : zx_array();
+          items = zxv_is_array(old) ? py_list_copy(old) : zx_array();
     if (zx_equal(act, "extend")) {
       Value more = py_to_array(result);
       for (int i = 0; i < zx_length(more); i++) {
-        zx_method(items, "push", zx_get(more, i));
+        zxv_append(items, zx_get(more, i));
       }
     } else {
-      zx_method(items, "push", result);
+      zxv_append(items, result);
     }
     result = items;
   }
@@ -125,11 +126,11 @@ static void record_option(Value parser, Value ns, Value seen, Value spec, Value 
 
 static int consume_option(Value parser, Value ns, Value seen, Value argv, size_t *at) {
   Value specs = zx_get(parser, "_specs"), token = zx_get(argv, *at);
-  int eq = (int)zx_number(zx_method(token, "indexOf", "="));
-  Value name = eq < 0 ? token : zx_method(token, "slice", 0, eq),
-        attached = eq < 0 ? zx_undefined() : zx_method(token, "slice", eq + 1);
+  double length = zx_length(token), eq = zxv_find(token, zx("="), 0);
+  Value name = eq < 0 ? token : zxv_units(token, 0, eq),
+        attached = eq < 0 ? zx_undefined() : zxv_units(token, eq + 1, length - eq - 1);
   Value spec = option_spec(specs, name);
-  if (py_absent(spec) && zx_truth(zx_method(name, "startsWith", "--"))) {
+  if (py_absent(spec) && zxv_starts_with(name, zx("--"))) {
     name = long_option(parser, name, token);
     if (py_absent(name)) {
       return 0;
@@ -143,7 +144,7 @@ static int consume_option(Value parser, Value ns, Value seen, Value argv, size_t
   /* An exact option takes precedence. In a cluster, the first value-taking
    * action owns the remaining text, even when that text looks like flags. */
   for (int i = 1; i < zx_length(token); i++) {
-    name = zx_join("-", zx_get(token, i));
+    name = zx_join("-", zxv_units(token, i, 1));
     Value current = option_spec(specs, name);
     if (py_absent(current)) {
       if (i == 1) {
@@ -151,12 +152,12 @@ static int consume_option(Value parser, Value ns, Value seen, Value argv, size_t
       }
       option_error(
           parser, spec,
-          zx_join("ignored explicit argument '", zx_method(token, "slice", i), "'"));
+          zx_join("ignored explicit argument '", zxv_units(token, i, length - i), "'"));
     }
     spec = current;
     int takes_value = !ap_no_value(zx_get(spec, "action"));
     attached = takes_value && i + 1 < zx_length(token)
-                   ? zx_method(token, "slice", i + 1)
+                   ? zxv_units(token, i + 1, length - i - 1)
                    : zx_undefined();
     record_option(parser, ns, seen, spec, name, argv, at, attached);
     if (takes_value) {
