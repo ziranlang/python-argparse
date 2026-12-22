@@ -1,10 +1,10 @@
 // Generated from the ZX01 image descriptor table.
-export const REMAINDER: string;
-export const ONE_OR_MORE: string;
-export const ZERO_OR_MORE: string;
-export const OPTIONAL: string;
-export const PARSER: string;
-export const SUPPRESS: string;
+export declare const REMAINDER: string;
+export declare const ONE_OR_MORE: string;
+export declare const ZERO_OR_MORE: string;
+export declare const OPTIONAL: string;
+export declare const PARSER: string;
+export declare const SUPPRESS: string;
 
 export declare function ArgumentDefaultsHelpFormatter(...args: any[]): any;
 
