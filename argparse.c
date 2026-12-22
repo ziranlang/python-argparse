@@ -1,4 +1,4 @@
-#include "../python/py_common.h"
+#include "../python/py_equal.h"
 #include "../python/py_case.h"
 #include "../python/py_text.h"
 #include <zx.h>
@@ -429,15 +429,7 @@ static Value convert_arg_value(Value parser, Value spec, Value raw) {
   zx_value choices = zxv_get(spec, zxv_string("choices"));
   if (!py_absent(choices)) {
     zx_value arr = py_to_array(choices);
-    size_t clen = (size_t)zxv_length(arr);
-    int ok = 0;
-    for (size_t i = 0; i < clen; i++) {
-      if (zxv_equal(zxv_get(arr, zxv_number((double)i)), val)) {
-        ok = 1;
-        break;
-      }
-    }
-    if (!ok) {
+    if (py_index(arr, val, 0, (int)zxv_length(arr)) < 0) {
       option_error(parser, spec, choice_error(val, arr));
     }
   }
