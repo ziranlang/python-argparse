@@ -23,30 +23,6 @@ static Value ap_description(Value format, Value text) {
   return zx_equal(format, "raw") || zx_equal(format, "text") ? text : ap_fold(text);
 }
 
-static Value fmt_text(Value self, Value args) {
-  Value text = ap_description(zx_get(self, "_style"), zx_get(args, 0));
-  if (zx_truth(text)) {
-    zxv_append(zx_get(self, "_parts"), text);
-  }
-  return zx_null();
-}
-
-static Value fmt_help(Value self, Value args) {
-  (void)args;
-  Value parts = zx_get(self, "_parts");
-  return zx_length(parts) ? zx_join(py_join(zx("\n\n"), parts), "\n") : zx("");
-}
-
-static Value formatter(Value style, Value args) {
-  Value kw;
-  size_t n = ap_split_opts(args, &kw);
-  Value obj = zx_props("_style", style, "_parts", zx_array(), "_prog",
-                       py_require_arg(args, n, 0, kw, "prog"));
-  zx_set(obj, "add_text", zxv_bind(fmt_text, obj));
-  zx_set(obj, "format_help", zxv_bind(fmt_help, obj));
-  return obj;
-}
-
 static Value ap_label(Value self, Value sp, int usage) {
   Value names = zx_get(sp, "names"), act = zx_get(sp, "action"),
         dest = zx_get(sp, "dest");
@@ -102,10 +78,13 @@ static Value spaces(int n) {
 
 /* Reserve two terminal columns as Python's HelpFormatter does. Keep each
  * option and its metavariables together when wrapping the usage line. */
-static Value usage_lines(Value parts) {
+static int help_width(void) {
   const char *columns = getenv("COLUMNS");
   int width = columns ? atoi(columns) : 0;
-  width = width > 0 ? width - 2 : 78;
+  return width > 0 ? width - 2 : 78;
+}
+
+static Value usage_lines(Value parts, int width) {
   Value line = zx_get(parts, 0), out = zx("");
   int indent = (int)zx_length(line) + 1;
   if (indent > width * 3 / 4) {
@@ -126,13 +105,17 @@ static Value usage_lines(Value parts) {
 static Value ap_format_usage(Value self, Value args) {
   (void)args;
   Value prog = zx_get(self, "prog"), custom = zx_get(self, "usage");
+  Value prefix = zx_get(self, "_prefix"), width = zx_get(self, "_width");
+  if (py_absent(prefix)) {
+    prefix = zx("usage: ");
+  }
   if (zx_equal(custom, "==SUPPRESS==")) {
     return zx("");
   }
   if (!py_absent(custom)) {
-    return zx_join("usage: ", py_replace(custom, zx("%(prog)s"), prog), "\n");
+    return zx_join(prefix, py_replace(custom, zx("%(prog)s"), prog), "\n");
   }
-  Value parts = zx_list(zx_join("usage: ", prog)), specs = zx_get(self, "_specs");
+  Value parts = zx_list(zx_join(prefix, prog)), specs = zx_get(self, "_specs");
   for (int pos = 0; pos < 2; pos++) {
     for (int i = 0; i < zx_length(specs); i++) {
       Value sp = zx_get(specs, i);
@@ -162,7 +145,35 @@ static Value ap_format_usage(Value self, Value args) {
     zxv_append(parts, zx_join("{", py_join(zx(","), zxv_own_keys(zx_get(subs, "_map"))),
                               "} ..."));
   }
-  return usage_lines(parts);
+  return usage_lines(parts, py_absent(width) ? help_width() : (int)zx_number(width));
+}
+
+static Value format_action(Value self, Value sp, Value label, int indent, int col) {
+  Value help = zx_get(sp, "help"), style = zx_get(self, "_style"), body = zx("");
+  body = zx_join(body, spaces(indent), label);
+  if (zx_truth(help)) {
+    int gap = col - indent - (int)zx_length(label);
+    if (gap < 2) {
+      body = zx_join(body, "\n");
+      gap = col;
+    }
+    Value def = zx_get(sp, "default");
+    Value desc = py_absent(def)              ? zx("None")
+                 : zx_equal(def, zx_bool(1)) ? zx("True")
+                 : zx_equal(def, zx_bool(0)) ? zx("False")
+                                             : zx_text(def);
+    if (zx_equal(style, "defaults") && !zx_equal(def, "==SUPPRESS==") &&
+        !zx_truth(zx_get(sp, "positional")) &&
+        zxv_find(help, zx("%(default)s"), 0) < 0) {
+      help = zx_join(help, " (default: ", desc, ")");
+    }
+    help = py_replace(help, zx("%(default)s"), desc);
+    help = zx_equal(style, "text")
+               ? py_join(zx_join("\n", spaces(col)), py_split(help, zx("\n")))
+               : ap_fold(help);
+    body = zx_join(body, spaces(gap), help);
+  }
+  return body;
 }
 
 static Value ap_format_help(Value self, Value args) {
@@ -189,31 +200,7 @@ static Value ap_format_help(Value self, Value args) {
       if (!zx_equal(zx_get(sp, "_group"), group) || zx_equal(help, "==SUPPRESS==")) {
         continue;
       }
-      Value label = zx_get(labels, i);
-      body = zx_join(body, "  ", label);
-      if (zx_truth(help)) {
-        int gap = col - 2 - (int)zx_length(label);
-        if (gap < 2) {
-          body = zx_join(body, "\n");
-          gap = col;
-        }
-        Value def = zx_get(sp, "default");
-        Value desc = py_absent(def)              ? zx("None")
-                     : zx_equal(def, zx_bool(1)) ? zx("True")
-                     : zx_equal(def, zx_bool(0)) ? zx("False")
-                                                 : zx_text(def);
-        if (zx_equal(style, "defaults") && !zx_equal(def, "==SUPPRESS==") &&
-            !zx_truth(zx_get(sp, "positional")) &&
-            zxv_find(help, zx("%(default)s"), 0) < 0) {
-          help = zx_join(help, " (default: ", desc, ")");
-        }
-        help = py_replace(help, zx("%(default)s"), desc);
-        help = zx_equal(style, "text")
-                   ? py_join(zx_join("\n", spaces(col)), py_split(help, zx("\n")))
-                   : ap_fold(help);
-        body = zx_join(body, spaces(gap), help);
-      }
-      body = zx_join(body, "\n");
+      body = zx_join(body, format_action(self, sp, zx_get(labels, i), 2, col), "\n");
     }
     if (zx_truth(body)) {
       out = zx_join(out, "\n", zx_get(group, "title"), ":\n");
@@ -229,6 +216,185 @@ static Value ap_format_help(Value self, Value args) {
     out = zx_join(out, "\n", epilog, "\n");
   }
   return out;
+}
+
+/* HelpFormatter builds a tree. Defer rendering until every action has had
+ * a chance to contribute to the shared alignment column. */
+static Value fmt_add(Value self, const char *kind, Value value) {
+  Value section = zx_get(self, "_current");
+  zxv_append(zx_get(section, "items"), zx_props("kind", kind, "value", value));
+  return zx_null();
+}
+
+static Value fmt_text(Value self, Value args) {
+  Value text = zx_get(args, 0);
+  if (!py_absent(text) && !zx_equal(text, "==SUPPRESS==")) {
+    fmt_add(self, "text", text);
+  }
+  return zx_null();
+}
+
+static Value fmt_start(Value self, Value args) {
+  Value parent = zx_get(self, "_current");
+  int indent = (int)zx_number(zx_get(parent, "indent")) +
+               (int)zx_number(zx_get(self, "_increment"));
+  Value section = zx_props("parent", parent, "heading", zx_get(args, 0), "indent",
+                           indent, "items", zx_array());
+  fmt_add(self, "section", section);
+  zx_set(self, "_current", section);
+  return zx_null();
+}
+
+static Value fmt_end(Value self, Value args) {
+  (void)args;
+  Value parent = zx_get(zx_get(self, "_current"), "parent");
+  if (py_absent(parent)) {
+    py_throw("AssertionError", "Section stack underflow");
+  }
+  zx_set(self, "_current", parent);
+  return zx_null();
+}
+
+static Value fmt_usage(Value self, Value args) {
+  Value kw;
+  size_t n = ap_split_opts(args, &kw);
+  /* A positional nil from Lua requests automatic usage, just like None.
+   * It occupies the first slot even though its ZX value is undefined. */
+  Value usage = n ? zx_get(args, 0) : py_require_arg(args, n, 0, kw, "usage"),
+        actions = py_require_arg(args, n, 1, kw, "actions"),
+        groups = py_require_arg(args, n, 2, kw, "groups");
+  if (!zx_equal(usage, "==SUPPRESS==")) {
+    Value request = zx_props(
+        "prog", zx_get(self, "_prog"), "usage", usage, "_specs", actions, "_exclusive",
+        groups, "_style", zx_get(self, "_style"), "_prefix",
+        py_arg(args, n, 3, kw, "prefix", zx_null()), "_width", zx_get(self, "_width"));
+    fmt_add(self, "usage", request);
+  }
+  return zx_null();
+}
+
+static void fmt_action(Value self, Value action) {
+  if (zx_equal(zx_get(action, "help"), "==SUPPRESS==")) {
+    return;
+  }
+  int indent = (int)zx_number(zx_get(zx_get(self, "_current"), "indent"));
+  int column = indent + (int)zx_length(ap_label(self, action, 0)) + 2;
+  int max = (int)zx_number(zx_get(self, "_max"));
+  if (column > max) {
+    column = max;
+  }
+  if (column > zx_number(zx_get(self, "_column"))) {
+    zx_set(self, "_column", zx(column));
+  }
+  fmt_add(self, "argument", action);
+}
+
+static Value fmt_one(Value self, Value args) {
+  fmt_action(self, zx_get(args, 0));
+  return zx_null();
+}
+
+static Value fmt_many(Value self, Value args) {
+  Value actions = py_to_array(zx_get(args, 0));
+  for (int i = 0; i < zx_length(actions); i++) {
+    fmt_action(self, zx_get(actions, i));
+  }
+  return zx_null();
+}
+
+static Value fmt_paragraph(Value self, Value value, int indent) {
+  Value style = zx_get(self, "_style");
+  Value text =
+      ap_description(style, py_replace(value, zx("%(prog)s"), zx_get(self, "_prog")));
+  if (!zx_truth(text)) {
+    return zx("");
+  }
+  Value padding = spaces(indent), separator = zx_join("\n", padding);
+  if (zx_equal(style, "raw") || zx_equal(style, "text")) {
+    return zx_join(padding, py_join(separator, py_split(text, zx("\n"))));
+  }
+  int width = (int)zx_number(zx_get(self, "_width")) - indent;
+  Value words = py_split(text, zx(" ")), lines = zx_array(), line = zx("");
+  for (int i = 0; i < zx_length(words); i++) {
+    Value word = zx_get(words, i);
+    if (zx_truth(line) && (int)(zx_length(line) + 1 + zx_length(word)) > width) {
+      zxv_append(lines, line);
+      line = zx("");
+    }
+    line = zx_truth(line) ? zx_join(line, " ", word) : word;
+  }
+  zxv_append(lines, line);
+  return zx_join(padding, py_join(separator, lines));
+}
+
+static Value fmt_section(Value self, Value section) {
+  Value items = zx_get(section, "items"), out = zx(""),
+        heading = zx_get(section, "heading");
+  int indent = (int)zx_number(zx_get(section, "indent")), previous_argument = 0;
+  for (int i = 0; i < zx_length(items); i++) {
+    Value item = zx_get(items, i), kind = zx_get(item, "kind"),
+          value = zx_get(item, "value"), part;
+    int argument = zx_equal(kind, "argument");
+    if (argument) {
+      part = format_action(self, value, ap_label(self, value, 0), indent,
+                           (int)zx_number(zx_get(self, "_column")));
+    } else if (zx_equal(kind, "section")) {
+      part = fmt_section(self, value);
+    } else if (zx_equal(kind, "usage")) {
+      part = ap_format_usage(value, zx_array());
+      if (zx_length(part)) {
+        part = zxv_units(part, 0, zx_length(part) - 1);
+      }
+    } else {
+      part = fmt_paragraph(self, value, indent);
+    }
+    if (zx_truth(part)) {
+      if (zx_truth(out)) {
+        out = zx_join(out, argument && previous_argument ? "\n" : "\n\n");
+      }
+      out = zx_join(out, part);
+      previous_argument = argument;
+    }
+  }
+  if (zx_truth(out) && !py_absent(heading) && !zx_equal(heading, "==SUPPRESS==")) {
+    out = zx_join(spaces(indent - (int)zx_number(zx_get(self, "_increment"))), heading,
+                  ":\n", out);
+  }
+  return out;
+}
+
+static Value fmt_help(Value self, Value args) {
+  (void)args;
+  Value out = fmt_section(self, zx_get(self, "_root"));
+  return zx_truth(out) ? zx_join(out, "\n") : out;
+}
+
+static Value formatter(Value style, Value args) {
+  Value kw;
+  size_t n = ap_split_opts(args, &kw);
+  Value root = zx_props("items", zx_array(), "indent", 0);
+  Value width = py_arg(args, n, 3, kw, "width", zx_null());
+  if (py_absent(width)) {
+    width = zx(help_width());
+  }
+  Value increment = py_arg(args, n, 1, kw, "indent_increment", zx(2));
+  int limit = (int)zx_number(width) - 20;
+  int maximum = (int)zx_number(py_arg(args, n, 2, kw, "max_help_position", zx(24)));
+  if (limit < zx_number(increment) * 2) {
+    limit = (int)zx_number(increment) * 2;
+  }
+  Value obj =
+      zx_props("_style", style, "_root", root, "_current", root, "_prog",
+               py_require_arg(args, n, 0, kw, "prog"), "_increment", increment, "_max",
+               maximum < limit ? maximum : limit, "_width", width, "_column", 0);
+  zx_set(obj, "start_section", zxv_bind(fmt_start, obj));
+  zx_set(obj, "end_section", zxv_bind(fmt_end, obj));
+  zx_set(obj, "add_text", zxv_bind(fmt_text, obj));
+  zx_set(obj, "add_usage", zxv_bind(fmt_usage, obj));
+  zx_set(obj, "add_argument", zxv_bind(fmt_one, obj));
+  zx_set(obj, "add_arguments", zxv_bind(fmt_many, obj));
+  zx_set(obj, "format_help", zxv_bind(fmt_help, obj));
+  return obj;
 }
 
 static void ap_write(Value text, FILE *stream) {

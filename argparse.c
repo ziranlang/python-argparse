@@ -197,6 +197,30 @@ static Value exc_text(Value self, Value args) {
   return zx_get(self, "message");
 }
 
+static Value ap_note(Value self, Value args) {
+  Value note = zx_get(args, 0);
+  if (zx_length(args) != 1 || !zxv_is_string(note)) {
+    py_throw("TypeError", "add_note() requires one string argument");
+  }
+  Value notes = zx_get(self, "__notes__");
+  if (py_absent(notes)) {
+    notes = zx_array();
+    zx_set(self, "__notes__", notes);
+  }
+  zxv_append(notes, note);
+  return zx_null();
+}
+
+static Value ap_traceback(Value self, Value args) {
+  Value tb = zx_get(args, 0);
+  if (zx_length(args) != 1 ||
+      (!py_absent(tb) && !zx_equal(zx_get(tb, "kind"), "traceback"))) {
+    py_throw("TypeError", "__traceback__ must be a traceback or None");
+  }
+  zx_set(self, "__traceback__", tb);
+  return self;
+}
+
 static Value ap_exception(Value kind, Value args) {
   Value kw;
   size_t n = py_split_args(args, &kw);
@@ -210,9 +234,25 @@ static Value ap_exception(Value kind, Value args) {
       msg = zx_join("argument ", label, ": ", msg);
     }
   }
-  Value obj = zx_props("kind", kind, "message", msg);
+  Value obj = zx_props("kind", kind, "message", msg, "args",
+                       py_tuple_from_array(zxv_method2(args, "slice", zx(0), zx(n))),
+                       "__traceback__", zx_null());
+  zx_set(obj, "add_note", zxv_bind(ap_note, obj));
+  zx_set(obj, "with_traceback", zxv_bind(ap_traceback, obj));
   zx_set(obj, "__str__", zxv_bind(exc_text, obj));
   return obj;
+}
+
+static Value action_usage(Value self, Value args) {
+  (void)args;
+  Value names = zx_get(self, "option_strings");
+  if (zx_equal(zx_get(self, "action"), "boolean")) {
+    return py_join(zx(" | "), names);
+  }
+  if (!zx_length(names)) {
+    py_throw("IndexError", "list index out of range");
+  }
+  return zx_get(names, 0);
 }
 
 static Value ap_action(Value boolean, Value args) {
@@ -242,6 +282,9 @@ static Value ap_action(Value boolean, Value args) {
            py_arg(args, n, (size_t)(3 + i - (zx_truth(boolean) ? 2 : 0)), kw, keys[i],
                   i == 4 || i == 7 ? zx_bool(0) : zx_null()));
   }
+  zx_set(spec, "names", opts);
+  zx_set(spec, "positional", zx_bool(!zx_length(opts)));
+  zx_set(spec, "format_usage", zxv_bind(action_usage, spec));
   return spec;
 }
 
@@ -295,6 +338,7 @@ static zx_value ap_add_argument(zx_value self, zx_value args) {
                  py_arg(args, 0, 0, kw, "help", __zxv_empty_string()), "positional",
                  zxv_boolean(!is_option));
   zx_set(spec, "option_strings", is_option ? names : zx_array());
+  zx_set(spec, "format_usage", zxv_bind(action_usage, spec));
   zx_set(spec, "type", resolve(self, "type", zx_get(spec, "type")));
   zx_set(spec, "_group", zx_get(zx_get(self, "_groups"), is_option ? 1 : 0));
   zx_set(spec, "metavar", py_arg(args, 0, 0, kw, "metavar", zx_null()));
